@@ -12,9 +12,15 @@ self.addEventListener('fetch', e => {
   const r = e.request;
   if (r.method !== 'GET' || new URL(r.url).origin !== self.location.origin) return;
   if (r.mode === 'navigate') {
-    // Seite: erst Netz (für Updates), sonst Offline-Kopie
-    e.respondWith(fetch(r).then(res => { if (res.ok) { const cp = res.clone(); caches.open(CACHE).then(c => c.put('./index.html', cp)); } return res; })
-      .catch(() => caches.match('./index.html')));
+    // Seite: erst Netz (für Updates). Bei Netzfehler ODER Fehlerantwort (z. B. 404, weil die Seite
+    // abgeschaltet ist, oder 5xx bei einer Störung) die Offline-Kopie zeigen.
+    const offline = res => caches.match('./index.html').then(hit => hit || res || Response.error());
+    e.respondWith(fetch(r).then(res => {
+      if (res.type === 'opaqueredirect') return res;          // Weiterleitungen normal durchlassen
+      if (!res.ok) return offline(res);
+      const cp = res.clone(); caches.open(CACHE).then(c => c.put('./index.html', cp));
+      return res;
+    }).catch(() => offline()));
     return;
   }
   e.respondWith(caches.match(r).then(hit => hit || fetch(r).then(res => {
